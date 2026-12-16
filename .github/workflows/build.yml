@@ -1,0 +1,57 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Generate placeholder icon if missing
+        run: |
+          ICON="Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          if [ ! -f "$ICON" ]; then
+            mkdir -p "$(dirname "$ICON")"
+            magick -size 1024x1024 xc:black \
+              -font Helvetica -fill white -gravity center \
+              -pointsize 600 -annotate 0 "T" "$ICON"
+            echo "Generated placeholder icon"
+          else
+            echo "Using provided icon"
+          fi
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build archive
+        run: |
+          xcodebuild -project Test.xcodeproj \
+            -scheme Test \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -archivePath $PWD/build/Test.xcarchive \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package IPA
+        run: |
+          mkdir -p build/Payload
+          cp -R build/Test.xcarchive/Products/Applications/Test.app build/Payload/
+          cd build
+          zip -r Test.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Test-IPA
+          path: build/Test.ipa
