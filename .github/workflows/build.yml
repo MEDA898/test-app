@@ -19,9 +19,26 @@ jobs:
           ICON="Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
           if [ ! -f "$ICON" ]; then
             mkdir -p "$(dirname "$ICON")"
-            magick -size 1024x1024 xc:black \
-              -font Helvetica -fill white -gravity center \
-              -pointsize 600 -annotate 0 "T" "$ICON"
+            python3 - << 'EOF'
+import struct, zlib
+W = H = 1024
+def in_T(x, y):
+    return (180 <= y < 320 and 200 <= x < 824) or (320 <= y < 840 and 432 <= x < 592)
+rows = []
+for y in range(H):
+    row = bytearray([0])
+    for x in range(W):
+        row += b'\xff\xff\xff' if in_T(x, y) else b'\x00\x00\x00'
+    rows.append(bytes(row))
+raw = b''.join(rows)
+def chunk(tag, data):
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+png = b"\x89PNG\r\n\x1a\n"
+png += chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0))
+png += chunk(b"IDAT", zlib.compress(raw, 9))
+png += chunk(b"IEND", b"")
+open("Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png", "wb").write(png)
+EOF
             echo "Generated placeholder icon"
           else
             echo "Using provided icon"
