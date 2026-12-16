@@ -1,0 +1,64 @@
+workflows:
+  ios-test:
+    name: Build iOS Test IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+      vars:
+        XCODE_PROJECT: "Test.xcodeproj"
+        XCODE_SCHEME: "Test"
+    scripts:
+      - name: Install xcodegen
+        script: |
+          brew install xcodegen
+      - name: Generate placeholder icon if missing
+        script: |
+          ICON="Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          if [ ! -f "$ICON" ]; then
+            mkdir -p "$(dirname "$ICON")"
+            cat > /tmp/icon.swift << 'SWIFT'
+          import Foundation
+          import CoreGraphics
+          import ImageIO
+
+          let s = 1024
+          let ctx = CGContext(data: nil, width: s, height: s, bitsPerComponent: 8, bytesPerRow: 0,
+                              space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+          ctx.setFillColor(red: 0, green: 0, blue: 0, alpha: 1)
+          ctx.fill(CGRect(x: 0, y: 0, width: s, height: s))
+          ctx.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+          ctx.fill(CGRect(x: 192, y: 680, width: 640, height: 160))
+          ctx.fill(CGRect(x: 432, y: 180, width: 160, height: 500))
+          let img = ctx.makeImage()!
+          let url = URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL
+          let dest = CGImageDestinationCreateWithURL(url, "public.png" as CFString, 1, nil)!
+          CGImageDestinationAddImage(dest, img, nil)
+          CGImageDestinationFinalize(dest)
+          SWIFT
+            swift /tmp/icon.swift "$ICON"
+          fi
+      - name: Generate Xcode project
+        script: |
+          xcodegen generate
+      - name: Build archive
+        script: |
+          xcodebuild -project Test.xcodeproj \
+            -scheme Test \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -archivePath $PWD/build/Test.xcarchive \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+      - name: Package IPA
+        script: |
+          mkdir -p build/Payload
+          cp -R build/Test.xcarchive/Products/Applications/Test.app build/Payload/
+          cd build
+          zip -r Test.ipa Payload
+    artifacts:
+      - build/Test.ipa
